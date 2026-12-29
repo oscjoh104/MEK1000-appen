@@ -93,6 +93,7 @@ main{padding:40px clamp(20px,4.5vw,64px) 96px;width:100%;max-width:1180px}
 .rows>li>a{display:flex;align-items:center;gap:14px;padding:12px 8px;color:var(--ink);text-decoration:none}
 .rows>li>a:hover{background:var(--tint)}
 .rows [data-t]:not(.no){display:grid}
+.rows .sub{display:block;font-size:15px;line-height:1.35}
 .rows .r{flex:none;margin-left:auto;color:var(--mute);font-size:15px;white-space:nowrap}
 .st{font-size:14.5px;font-weight:700;padding:1px 9px;border-radius:4px;white-space:nowrap}
 .st.ok{background:var(--okbg);color:var(--ok)}.st.half{background:var(--halfbg);color:var(--half)}.st.bad{background:var(--badbg);color:var(--bad)}
@@ -286,6 +287,7 @@ dialog[open]{animation:opp .14s ease-out}
 <symbol id="i-formler" viewBox="0 0 24 24"><path d="M18 7V4H6l7 8-7 8h12v-3"/></symbol>
 <symbol id="i-kalk" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8.5 6.5h7v3h-7zM9 13.5h.01M12 13.5h.01M15 13.5h.01M9 17.5h.01M12 17.5h.01M15 17.5h.01"/></symbol>
 <symbol id="i-graf" viewBox="0 0 24 24"><path d="M4 4v16h16M7 16c5 0 4-10 12-10"/></symbol>
+<symbol id="i-skriv" viewBox="0 0 24 24"><path d="M7 8V3.5h10V8M7 17H4V8h16v9h-3M7 13.5h10v7H7z"/></symbol>
 <symbol id="i-sok" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15.2 15.2 20.5 20.5"/></symbol>
 <symbol id="i-inn" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></symbol>
 <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></symbol>
@@ -299,13 +301,14 @@ dialog[open]{animation:opp .14s ease-out}
 <a href="#emner" data-r="emner emne del" class="mob"><svg class="i"><use href="#i-emner"/></svg>Emner</a>
 <a href="#bland" data-r="bland"><svg class="i"><use href="#i-bland"/></svg>Øving</a>
 <a href="#eksamener" data-r="eksamener eks"><svg class="i"><use href="#i-eks"/></svg>Eksamener</a>
-<a href="#formler" data-r="formler kalkulator grafer" class="mob"><svg class="i"><use href="#i-formler"/></svg>Oppslag</a>
+<a href="#formler" data-r="formler kalkulator grafer utskrifter" class="mob"><svg class="i"><use href="#i-formler"/></svg>Oppslag</a>
 </nav>
 <nav id="tree" aria-label="Emner"></nav>
 <nav class="desk" aria-label="Oppslag">
 <a href="#formler" data-r="formler"><svg class="i"><use href="#i-formler"/></svg>Formler</a>
 <a href="#kalkulator" data-r="kalkulator"><svg class="i"><use href="#i-kalk"/></svg>Kalkulator</a>
 <a href="#grafer" data-r="grafer"><svg class="i"><use href="#i-graf"/></svg>Grafer</a>
+<a href="#utskrifter" data-r="utskrifter"><svg class="i"><use href="#i-skriv"/></svg>Utskrifter</a>
 </nav>
 </aside>
 <main id="app" tabindex="-1"></main>
@@ -689,8 +692,8 @@ function vMix(){
   $('#nxt').onclick=()=>{mix=pick();route()};
   $$('[data-mt]').forEach(b=>b.onclick=()=>{const id=b.dataset.mt;S.mixT=!id?[]:S.mixT.includes(id)?S.mixT.filter(x=>x!==id):[...S.mixT,id];save();route(true)});
 }
-/* oppslag: de tre sidene har felles faner på mobil */
-const lookup=(r,right)=>head({formler:'Formler',kalkulator:'Casio fx-991CW',grafer:'Grafer'}[r],right)+`<nav class="tabs mob" aria-label="Oppslag">${['formler','kalkulator','grafer'].map(x=>`<a href="#${x}" class="${x===r?'on':''}">${x[0].toUpperCase()+x.slice(1)}</a>`).join('')}</nav>`;
+/* oppslag: de fire sidene har felles faner på mobil */
+const lookup=(r,right)=>head({formler:'Formler',kalkulator:'Casio fx-991CW',grafer:'Grafer',utskrifter:'Utskrifter til eksamen'}[r],right)+`<nav class="tabs mob" aria-label="Oppslag">${['formler','kalkulator','grafer','utskrifter'].map(x=>`<a href="#${x}" class="${x===r?'on':''}">${x[0].toUpperCase()+x.slice(1)}</a>`).join('')}</nav>`;
 function vFormulas(){
   app.innerHTML=lookup('formler','<a class="btn pri" href="MEK1000-formelark.pdf" download>Last ned som PDF (7 sider)</a>')+`<div class="read">${strip(TOP.map(t=>['f-'+t.id,t.short]))}${TOP.map(t=>`<section id="f-${t.id}" data-t="${t.id}"><h2>${no(t)} ${esc(t.title)}</h2>${t.subs.map(s=>{const L=s.learn.split('\n').filter(l=>l.startsWith('!')).map(l=>l.slice(1).trim());return L.length?keyBox(`<a href="#del-${s.id}">${esc(s.title)}</a>`,L):''}).join('')}</section>`).join('')}</div>`;
 }
@@ -773,6 +776,21 @@ function vFetch(){
   const n=Object.values(o.t).filter(x=>RANK[x.s]===3).length,k=Object.keys(o.kan).length,mine=Object.keys(S.t).length+Object.keys(S.kan).filter(x=>S.kan[x]).length>0;
   app.innerHTML=head('Hent inn fremgang')+`<div class="read"><p>Lenken har <b>${n} ${n===1?'løst oppgave':'løste oppgaver'}</b> og <b>${k} ${k===1?'delemne':'delemner'}</b> krysset av.${mine?' Du har også fremgang i denne nettleseren. Slår du sammen, beholdes det beste fra begge.':''}</p><div class="btns"><button class="btn pri" data-in="">${mine?'Slå sammen':'Hent inn'}</button>${mine?'<button class="btn" data-in="1">Erstatt det som er her</button>':''}<a class="btn" href="#hjem">Avbryt</a></div></div>`;
   $$('[data-in]',app).forEach(b=>b.onclick=()=>{takeIn(o,!!b.dataset.in);history.replaceState(null,'','#hjem');route()});
+}
+/* utskrifter: [fil, tittel, beskrivelse, sider]. Løsningsheftene ligger ett per kapittel, i samme rekkefølge som emnene */
+const PRINTS=[
+  ['MEK1000-formelark.pdf','Formelark, kompakt','Bare formlene og reglene, ett ark per kapittel',7],
+  ['utskrift/MEK1000-formelark-utvidet.pdf','Formelark, utvidet','Flere forklaringer, og henvisning til løst eksempel i løsningsheftet',7],
+  ['utskrift/MEK1000-oppgavetyper.pdf','Hvilken oppgavetype er dette?','Finn oppgaveteksten til venstre, og les av metoden og hvor eksempelet står',2],
+  ['utskrift/MEK1000-slurvefeller.pdf','Slurvefeller','Vanlige feil fra eksamenssettene, og hvordan du unngår dem',3],
+  ['utskrift/MEK1000-kalkulatorguide.pdf','Kalkulatorguide','Casio fx-991CW, tast for tast',1]];
+const HEFTER=[15,8,9,7,9,8,6].map((n,i)=>[`utskrift/MEK1000-losningshefte-kapittel-${i+1}.pdf`,TOP[i].title,'',n]);
+const HEFTE=['utskrift/MEK1000-losningshefte-samlet.pdf','Alle kapitler samlet','Forside og alle sju kapitlene i én fil',63];
+function vPrints(){
+  const row=(x,t)=>`<li><a href="${x[0]}" target="_blank">${t?no(t):icon('skriv')}<span>${esc(x[1])}${x[2]?`<small class="mute sub">${esc(x[2])}</small>`:''}</span><span class="r">${x[3]} ${x[3]===1?'side':'sider'}</span></a></li>`;
+  app.innerHTML=lookup('utskrifter')+`<div class="read"><p>Filene er PDF-er i A4. De åpnes i en ny fane, og der kan du skrive ut eller lagre dem.</p>
+   <h2>Oppslagsark</h2><ul class="rows">${PRINTS.map(x=>row(x)).join('')}</ul>
+   <h2>Løsningshefter</h2><p>47 løste oppgaver fra eksamener til og med våren 2026, sortert etter kapittel.</p><ul class="rows">${row(HEFTE)}${HEFTER.map((x,i)=>row(x,TOP[i])).join('')}</ul></div>`;
 }
 function vSettings(){
   const local=/^(localhost|127\.|\[)/.test(location.hostname)||location.protocol==='file:'; // QR-koden må peke til en adresse mobilen når
@@ -902,6 +920,7 @@ const buildIdx=()=>TOP.flatMap(t=>t.subs.flatMap(s=>[{kind:'Teori',title:s.title
     ...s.tasks.map(k=>({kind:'Oppgave',title:s.title+', '+k.label.toLowerCase(),where:t.title,go:'del-'+s.id+'-ov',focus:k.id,q:k.q,text:plain(k.q)}))]))
   .concat(EXS.flatMap(e=>e.tasks.map(k=>({kind:'Eksamen',title:e.name+', oppgave '+k.no,where:k.about.map(s=>s.title).join(', '),go:'eks-'+e.id,focus:k.id,q:k.q,text:plain(k.q)}))))
   .concat(Object.entries(VID).flatMap(([id,v])=>v.chapters.map(c=>({kind:'Video',title:c[0],where:v.exam?EXS.find(e=>e.id===v.exam).name+', '+v.title.charAt(0).toLowerCase()+v.title.slice(1):v.title,focus:v.exam&&'vid-'+id,go:v.exam?'eks-'+v.exam+'-video':c[2]?'del-'+c[2]:v.forSub?'del-'+v.forSub:'emne-'+id,text:''}))))
+  .concat([...PRINTS,HEFTE,...HEFTER].map((x,i)=>({kind:'Utskrift',title:x[1],where:i<PRINTS.length?'oppslagsark':'løsningshefte',go:'utskrifter',text:x[2]})))
   .map(x=>({...x,T:norm(x.title+' '+x.where),X:norm(x.text)}));
 function runSearch(){
   const ws=norm($('#q').value).split(/\s+/).filter(Boolean),out=$('#hits');
@@ -926,7 +945,7 @@ $('#srchBtn').onclick=openSearch;
 let keys={},onChange=null,focusTask=null,linked=false,shown='';const SCROLL={}; // rullehøyde per side, til «tilbake»
 history.scrollRestoration='manual';
 const here=()=>location.hash.slice(1)||'hjem';
-const VIEWS={hjem:vHome,emner:vTopics,emne:vTopic,del:vSub,eksamener:vExams,eks:vExam,bland:vMix,formler:vFormulas,kalkulator:vCalc,grafer:vGraphs,innstillinger:vSettings,hent:vFetch};
+const VIEWS={hjem:vHome,emner:vTopics,emne:vTopic,del:vSub,eksamener:vExams,eks:vExam,bland:vMix,formler:vFormulas,kalkulator:vCalc,grafer:vGraphs,utskrifter:vPrints,innstillinger:vSettings,hent:vFetch};
 let openTopic='';
 function refresh(){ // alt som viser status utenom oppgaven selv
   const [r,id]=here().split('-'),cur=r==='emne'?id:r==='del'&&SUB[id]?SUB[id].topic.id:'';
