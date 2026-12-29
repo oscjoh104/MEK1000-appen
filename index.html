@@ -233,6 +233,7 @@ dialog input:focus-visible{outline:none}
 #hits p{padding:4px 14px}
 #hits .cut{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 mark{background:var(--halfbg);color:inherit;border-radius:2px}
+.qr{display:block;width:min(100%,400px);border-radius:6px}
 textarea{width:100%;min-height:100px;padding:11px;border:1px solid var(--line);border-radius:6px;background:var(--side);font:14px/1.45 ui-monospace,monospace}
 
 /* ---------- animasjoner ----------
@@ -700,24 +701,95 @@ function vCalc(){
 function vGraphs(){
   app.innerHTML=lookup('grafer')+GRAPHS.map(g=>`<section class="g" data-t="${SUB[g.sub].topic.id}"><h2>${g.title}</h2>${graphHTML(g)}<p><a href="#del-${g.sub}">Teori: ${esc(SUB[g.sub].title)}</a></p></section>`).join('');
 }
+/* ---------- flytting av fremgang: lenke, QR-kode og kode. Ingenting sendes til en server ---------- */
+const enc=o=>'MEK1000:'+btoa(unescape(encodeURIComponent(JSON.stringify(o)))),dec=s=>JSON.parse(decodeURIComponent(escape(atob(s.trim().replace(/^MEK1000:/,'')))));
+/* pack: fremgangen som kort tekst til lenken. Bare bokstaver, tall og bindestrek, så meldingsapper ikke ødelegger den.
+   Id-ene har små bokstaver, og store bokstaver skiller: X mellom deler, Z mellom grupper, Y mellom ledd, A–F er status (PST) */
+const PST=['ok','sok','shalf','shown','bad','sno'];
+function pack(){
+  const g={},on=f=>SUBS.filter(s=>S[f][s.id]).map(s=>s.id).join('Y');
+  for(const id in S.t){const i=PST.indexOf(S.t[id].s);if(TASK[id]&&i>=0){const[a,b]=id.split('-');g[a]=(g[a]||'')+b+'ABCDEF'[i]}}
+  return ['1',Object.keys(g).map(a=>a+'Y'+g[a]).join('Z'),on('kan'),on('read'),
+    Object.keys(S.vseen).filter(v=>VID[v]&&S.vseen[v].length).map(v=>v+'Y'+S.vseen[v].reduce((n,i)=>n|1<<i,0).toString(36)).join('Z'),S.exam||'',''].join('X');
+}
+function unpack(x){
+  const p=x.split('X'),o={t:{},kan:{},read:{},vseen:{}};if(p.length!==7||p[0]!=='1')throw 0;
+  const each=(t,f)=>t&&t.split('Z').forEach(g=>f(...g.split('Y')));
+  each(p[1],(a,r='')=>{for(const m of r.matchAll(/([a-z0-9]+)([A-F])/g))if(TASK[a+'-'+m[1]])o.t[a+'-'+m[1]]={a:1,s:PST['ABCDEF'.indexOf(m[2])]}});
+  ['kan','read'].forEach((f,i)=>p[2+i].split('Y').forEach(id=>{if(SUB[id])o[f][id]=true}));
+  each(p[4],(v,m)=>{if(VID[v])o.vseen[v]=VID[v].chapters.map((_,i)=>i).filter(i=>parseInt(m,36)>>i&1)});
+  o.exam=p[5];return o;
+}
+const readCode=x=>{const m=x.match(/#hent-([\w-]+)/);return m?unpack(m[1]):dec(x)};
+const moveLink=()=>location.href.split('#')[0]+'#hent-'+pack();
+function takeIn(o,all){
+  if(all)['t','kan','read','vseen'].forEach(k=>{S[k]=o[k]||{}});
+  else{for(const[k,v]of Object.entries(o.t||{}))if(!S.t[k]||(RANK[v.s]??-1)>(RANK[S.t[k].s]??-1))S.t[k]=v;
+    ['kan','read'].forEach(f=>{for(const k in o[f]||{})if(o[f][k])S[f][k]=true});
+    for(const k in o.vseen||{})S.vseen[k]=[...new Set([...(S.vseen[k]||[]),...o.vseen[k]])]}
+  const dl=daysLeft();if(parseDay(o.exam)&&(all||dl===null||dl<0))setExam(o.exam);
+  save();refresh();
+}
+/* QR-kode (byte, feilretting L) som SVG */
+const QEC=[7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28].concat(Array(14).fill(30)),
+  QBL=[1,1,1,1,1,2,2,2,2,4,4,4,4,4,6,6,6,6,7,8,8,9,9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25];
+function qrSVG(text){
+  const d=[...new TextEncoder().encode(text)];let v=0,raw,cap;
+  do{if(++v>40)return'';raw=(16*v+128)*v+64;if(v>1){const n=(v/7|0)+2;raw-=(25*n-10)*n-55;if(v>6)raw-=36}raw>>=3;cap=raw-QEC[v-1]*QBL[v-1]}while(d.length+(v<10?2:3)>cap);
+  // databiter
+  const bits=[],put=(x,n)=>{while(n--)bits.push(x>>n&1)};put(4,4);put(d.length,v<10?8:16);d.forEach(b=>put(b,8));
+  put(0,Math.min(4,cap*8-bits.length));while(bits.length%8)bits.push(0);
+  const w=[];for(let i=0;i<bits.length;i+=8)w.push(parseInt(bits.slice(i,i+8).join(''),2));for(let q=236;w.length<cap;q^=253)w.push(q);
+  // feilretting (Reed–Solomon) og fletting av blokkene
+  const mul=(a,b)=>{let r=0;for(let i=8;i--;)r=r<<1^(r>>7)*285^(b>>i&1)*a;return r},ne=QEC[v-1],nb=QBL[v-1],gen=Array(ne).fill(0);gen[ne-1]=1;
+  for(let i=0,r=1;i<ne;i++,r=mul(r,2))for(let j=0;j<ne;j++)gen[j]=mul(gen[j],r)^(gen[j+1]||0);
+  const short=nb-raw%nb,len=(raw/nb|0)-ne,B=[],E=[];
+  for(let i=0,k=0;i<nb;i++){const b=w.slice(k,k+=len+(i>=short)),e=Array(ne).fill(0);b.forEach(x=>{const f=x^e.shift();e.push(0);gen.forEach((c,j)=>{e[j]^=mul(c,f)})});B.push(b);E.push(e)}
+  const all=[];for(let i=0;i<=len;i++)B.forEach(b=>i<b.length&&all.push(b[i]));for(let i=0;i<ne;i++)E.forEach(e=>all.push(e[i]));
+  // faste mønstre
+  const N=v*4+17,M=Array.from({length:N},()=>Array(N).fill(0)),F=M.map(r=>r.slice()),set=(x,y,b)=>{if(M[y]&&x>=0&&x<N){M[y][x]=+b;F[y][x]=1}};
+  for(let i=0;i<N;i++){set(6,i,i%2===0);set(i,6,i%2===0)}
+  [[3,3],[N-4,3],[3,N-4]].forEach(([x,y])=>{for(let a=-4;a<5;a++)for(let b=-4;b<5;b++){const r=Math.max(Math.abs(a),Math.abs(b));set(x+a,y+b,r!==2&&r!==4)}});
+  if(v>1){const n=(v/7|0)+2,st=v===32?26:Math.ceil((v*4+4)/(n*2-2))*2,P=[6];for(let q=N-7;P.length<n;q-=st)P.splice(1,0,q);
+    P.forEach((x,i)=>P.forEach((y,j)=>{if(!(i===0&&j===0||i===0&&j===n-1||i===n-1&&j===0))for(let a=-2;a<3;a++)for(let b=-2;b<3;b++)set(x+a,y+b,Math.max(Math.abs(a),Math.abs(b))!==1)}))}
+  if(v>6){let r=v;for(let i=0;i<12;i++)r=r<<1^(r>>11)*0x1F25;const q=v<<12|r;for(let i=0;i<18;i++){const a=N-11+i%3,b=i/3|0;set(a,b,q>>i&1);set(b,a,q>>i&1)}}
+  const fmt=m=>{let r=8|m;for(let i=0;i<10;i++)r=r<<1^(r>>9)*0x537;const q=((8|m)<<10|r)^0x5412,b=i=>q>>i&1;
+    for(let i=0;i<6;i++)set(8,i,b(i));set(8,7,b(6));set(8,8,b(7));set(7,8,b(8));for(let i=9;i<15;i++)set(14-i,8,b(i));
+    for(let i=0;i<8;i++)set(N-1-i,8,b(i));for(let i=8;i<15;i++)set(8,N-15+i,b(i));set(8,N-8,1)};
+  fmt(0);
+  let i=0;for(let r=N-1;r>0;r-=2){if(r===6)r=5;for(let q=0;q<N;q++)for(let j=0;j<2;j++){const x=r-j,y=(r+1&2)?q:N-1-q;if(!F[y][x]&&i<all.length*8){M[y][x]=all[i>>3]>>7-(i&7)&1;i++}}}
+  // velg masken som gir jevnest mønster
+  const mask=[(x,y)=>(x+y)%2,(x,y)=>y%2,x=>x%3,(x,y)=>(x+y)%3,(x,y)=>((x/3|0)+(y/2|0))%2,(x,y)=>x*y%2+x*y%3,(x,y)=>(x*y%2+x*y%3)%2,(x,y)=>((x+y)%2+x*y%3)%2];
+  const flip=m=>{for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(!F[y][x]&&!mask[m](x,y))M[y][x]^=1};
+  const cost=()=>{let c=0,dark=0;const row=g=>{for(let y=0;y<N;y++)for(let x=1,n=1;x<=N;x++)if(x<N&&g(x,y)===g(x-1,y))n++;else{if(n>4)c+=n-2;n=1}};row((x,y)=>M[y][x]);row((x,y)=>M[x][y]);
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){dark+=M[y][x];if(x&&y&&M[y][x]===M[y-1][x]&&M[y][x]===M[y][x-1]&&M[y][x]===M[y-1][x-1])c+=3}return c+Math.abs(dark*20/N/N-10)*10};
+  let best=0,low=1/0;for(let m=0;m<8;m++){fmt(m);flip(m);const c=cost();if(c<low){low=c;best=m}flip(m)}fmt(best);flip(best);
+  return `<svg class="qr" viewBox="-4 -4 ${N+8} ${N+8}" role="img" aria-label="QR-kode med fremgangen din" shape-rendering="crispEdges"><path fill="#fff" d="M-4-4h${N+8}v${N+8}h-${N+8}z"/><path fill="#000" d="${M.map((r,y)=>r.map((b,x)=>b?`M${x} ${y}h1v1h-1z`:'').join('')).join('')}"/></svg>`;
+}
+/* siden som åpnes av lenken: #hent-… */
+function vFetch(){
+  let o;try{o=readCode(location.hash)}catch(e){}
+  if(!o){app.innerHTML=head('Lenken kunne ikke leses')+'<div class="read"><p>Hele lenken må være med. Lag en ny under Innstillinger på den andre enheten.</p><div class="btns"><a class="btn pri" href="#hjem">Til Hjem</a></div></div>';return}
+  const n=Object.values(o.t).filter(x=>RANK[x.s]===3).length,k=Object.keys(o.kan).length,mine=Object.keys(S.t).length+Object.keys(S.kan).filter(x=>S.kan[x]).length>0;
+  app.innerHTML=head('Hent inn fremgang')+`<div class="read"><p>Lenken har <b>${n} ${n===1?'løst oppgave':'løste oppgaver'}</b> og <b>${k} ${k===1?'delemne':'delemner'}</b> krysset av.${mine?' Du har også fremgang i denne nettleseren. Slår du sammen, beholdes det beste fra begge.':''}</p><div class="btns"><button class="btn pri" data-in="">${mine?'Slå sammen':'Hent inn'}</button>${mine?'<button class="btn" data-in="1">Erstatt det som er her</button>':''}<a class="btn" href="#hjem">Avbryt</a></div></div>`;
+  $$('[data-in]',app).forEach(b=>b.onclick=()=>{takeIn(o,!!b.dataset.in);history.replaceState(null,'','#hjem');route()});
+}
 function vSettings(){
+  const local=/^(localhost|127\.|\[)/.test(location.hostname)||location.protocol==='file:'; // QR-koden må peke til en adresse mobilen når
   app.innerHTML=head('Innstillinger')+`<div class="read"><h2>Utseende</h2><div class="btns" role="group" aria-label="Utseende">${[['','Som systemet'],['light','Lyst'],['dark','Mørkt']].map(x=>`<button class="btn ${S.theme===x[0]?'on':''}" data-theme-set="${x[0]}">${x[1]}</button>`).join('')}</div>
-   <h2>Flytt fremgangen til en annen enhet</h2><p>Fremgangen lagres bare i denne nettleseren. Kopier koden her, og lim den inn på den andre enheten.</p><div class="btns"><button class="btn pri" id="cp">Kopier kode</button></div><textarea id="code" aria-label="Kode med fremgangen din" readonly hidden></textarea>
-   <h3>Hent inn fra en annen enhet</h3><textarea id="inc" aria-label="Kode fra en annen enhet" placeholder="Lim inn koden (starter med MEK1000:)"></textarea><div class="btns"><button class="btn pri" id="merge">Slå sammen med denne</button><button class="btn" id="repl">Erstatt alt her</button></div><div class="fb" id="imsg" role="status"></div>
+   <h2>Flytt fremgangen til en annen enhet</h2><p>${local?'Kopier lenken, og åpne den i en annen nettleser på denne maskinen. Skal du til en annen enhet, bruker du koden under.':'Skann QR-koden med mobilen, eller send lenken til deg selv.'} Fremgangen ligger i selve lenken og lagres ikke på noen server. Den er en kopi av fremgangen akkurat nå, så lag en ny neste gang du bytter enhet.</p><div class="btns">${local?'':'<button class="btn pri" id="qr" aria-expanded="false">Vis QR-kode</button>'}<button class="btn" id="ln">Kopier lenke</button></div><div id="qrbox"></div>
+   <details class="more" ${local?'open':''}><summary>Flytt med kode</summary><div class="btns"><button class="btn" id="cp">Kopier kode</button></div><textarea id="code" aria-label="Kode med fremgangen din" readonly hidden></textarea>
+   <p>Har du fått en kode eller lenke fra en annen enhet, limer du den inn her:</p><textarea id="inc" aria-label="Kode eller lenke fra en annen enhet" placeholder="Lim inn koden eller lenken"></textarea><div class="btns"><button class="btn pri" id="merge">Slå sammen med denne</button><button class="btn" id="repl">Erstatt alt her</button></div><div class="fb" id="imsg" role="status"></div></details>
    <h2>Hurtigtaster</h2><p><kbd>/</kbd> søk, <kbd>←</kbd> og <kbd>→</kbd> forrige og neste delemne</p>
    <h2>Slett fremgangen</h2><p>Fjerner alle avkryssinger og svar i denne nettleseren. Eksamensdatoen beholdes.</p><button class="btn" id="rs1">Slett fremgangen</button> <button class="btn del" id="rs2" hidden>Ja, slett alt</button></div>`;
   $$('[data-theme-set]').forEach(b=>b.onclick=()=>{S.theme=b.dataset.themeSet;save();applyTheme();route(true)});
-  const enc=o=>'MEK1000:'+btoa(unescape(encodeURIComponent(JSON.stringify(o)))),dec=s=>JSON.parse(decodeURIComponent(escape(atob(s.trim().replace(/^MEK1000:/,'')))));
   const msg=(c,t)=>{const m=$('#imsg');m.className='fb '+c;m.textContent=t};
-  $('#cp').onclick=async()=>{const c=$('#code');c.hidden=false;c.value=enc({v:1,t:S.t,kan:S.kan,read:S.read,vseen:S.vseen,exam:S.exam});c.select();
-    try{await navigator.clipboard.writeText(c.value);$('#cp').textContent='Kopiert'}catch(e){$('#cp').textContent='Koden er merket, kopier den'}};
-  const imp=all=>{let o;try{o=dec($('#inc').value)}catch(e){return msg('bad','Koden kunne ikke leses. Sjekk at hele koden er med.')}
-    if(all)['t','kan','read','vseen'].forEach(k=>{S[k]=o[k]||{}});
-    else{for(const[k,v]of Object.entries(o.t||{}))if(!S.t[k]||(RANK[v.s]??-1)>(RANK[S.t[k].s]??-1))S.t[k]=v;
-      ['kan','read'].forEach(f=>{for(const k in o[f]||{})if(o[f][k])S[f][k]=true});
-      for(const k in o.vseen||{})S.vseen[k]=[...new Set([...(S.vseen[k]||[]),...o.vseen[k]])]}
-    const dl=daysLeft();if(parseDay(o.exam)&&(all||dl===null||dl<0))setExam(o.exam);
-    save();refresh();msg('ok','Fremgangen er hentet inn.')};
+  const copy=async(btn,text)=>{const c=$('#code');try{await navigator.clipboard.writeText(text);btn.textContent='Kopiert'}catch(e){c.closest('details').open=true;c.hidden=false;c.value=text;c.select();btn.textContent='Teksten er merket, kopier den'}};
+  $('#ln').onclick=e=>copy(e.target,moveLink());
+  $('#cp').onclick=e=>{const c=$('#code');c.hidden=false;c.value=enc({v:1,t:S.t,kan:S.kan,read:S.read,vseen:S.vseen,exam:S.exam});c.select();copy(e.target,c.value)};
+  if(!local)$('#qr').onclick=e=>{const q=$('#qrbox'),on=!q.innerHTML;q.innerHTML=on?qrSVG(moveLink()):'';e.target.textContent=on?'Skjul QR-koden':'Vis QR-kode';e.target.setAttribute('aria-expanded',on)};
+  const imp=all=>{let o;try{o=readCode($('#inc').value)}catch(e){return msg('bad','Koden kunne ikke leses. Sjekk at alt er med.')}
+    takeIn(o,all);msg('ok','Fremgangen er hentet inn.')};
   $('#merge').onclick=()=>imp(false);$('#repl').onclick=()=>imp(true);
   $('#rs1').onclick=()=>{$('#rs2').hidden=false};
   $('#rs2').onclick=()=>{Object.assign(S,{t:{},kan:{},read:{},last:'',planDay:null,vpos:{},vseen:{},timer:null});save();tick();route()};
@@ -854,7 +926,7 @@ $('#srchBtn').onclick=openSearch;
 let keys={},onChange=null,focusTask=null,linked=false,shown='';const SCROLL={}; // rullehøyde per side, til «tilbake»
 history.scrollRestoration='manual';
 const here=()=>location.hash.slice(1)||'hjem';
-const VIEWS={hjem:vHome,emner:vTopics,emne:vTopic,del:vSub,eksamener:vExams,eks:vExam,bland:vMix,formler:vFormulas,kalkulator:vCalc,grafer:vGraphs,innstillinger:vSettings};
+const VIEWS={hjem:vHome,emner:vTopics,emne:vTopic,del:vSub,eksamener:vExams,eks:vExam,bland:vMix,formler:vFormulas,kalkulator:vCalc,grafer:vGraphs,innstillinger:vSettings,hent:vFetch};
 let openTopic='';
 function refresh(){ // alt som viser status utenom oppgaven selv
   const [r,id]=here().split('-'),cur=r==='emne'?id:r==='del'&&SUB[id]?SUB[id].topic.id:'';
